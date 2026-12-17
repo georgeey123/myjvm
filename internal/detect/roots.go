@@ -3,11 +3,13 @@ package detect
 
 import (
 	"os"
-	"path/filepath"
+
+	"github.com/georgeey123/myjvm/internal/jdk"
 )
 
 // ValidRoots filters a list of candidate roots to only those containing JDKs.
 // Returns only directories that actually exist and contain at least one JDK.
+// Never returns nil.
 func ValidRoots(candidates []string) []string {
 	result := make([]string, 0, len(candidates))
 	for _, r := range candidates {
@@ -24,33 +26,8 @@ func ValidRoots(candidates []string) []string {
 	return result
 }
 
+// RootContainsJDK reports whether root is, or directly contains, a JDK.
+// Shares its layout rules with the scanner so the two never disagree.
 func RootContainsJDK(root string) bool {
-	if root == "" {
-		return false
-	}
-
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return false
-	}
-
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		// Linux style: root/jdk-name/bin/java
-		linuxPath := filepath.Join(root, entry.Name(), "bin", "java")
-		if _, err := os.Stat(linuxPath); err == nil {
-			return true
-		}
-
-		// macOS style: root/jdk-name/Contents/Home/bin/java
-		macPath := filepath.Join(root, entry.Name(), "Contents", "Home", "bin", "java")
-		if _, err := os.Stat(macPath); err == nil {
-			return true
-		}
-	}
-
-	return false
+	return jdk.RootContainsJDK(root)
 }

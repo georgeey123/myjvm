@@ -7,23 +7,47 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Config holds the myjvm configuration.
 type Config struct {
 	JDKRoots            []string `json:"jdk_roots"`             // User-added JDK root directories
 	CommonRoots         []string `json:"common_roots"`          // OS-specific common JDK locations
-	DetectedFromCurrent string   `json:"detected_from_current"` // Current JDK detected from PATH
+	DetectedFromCurrent string   `json:"detected_from_current"` // Root of the JDK detected at init
 	DefaultVersion      string   `json:"default_version"`       // Default version to use
+}
+
+// homeDir returns the user's home directory, preferring $HOME so that
+// tests (and users) can override it.
+func homeDir() string {
+	if h := os.Getenv("HOME"); h != "" {
+		return h
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return h
 }
 
 // ConfigPath returns the path to the configuration file (~/.myjvm/config.json).
 func ConfigPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	home := homeDir()
+	if home == "" {
 		return ""
 	}
 	return filepath.Join(home, ".myjvm", "config.json")
+}
+
+// Exists reports whether the config file is present.
+func Exists() bool {
+	p := ConfigPath()
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // Load reads the configuration from disk.
@@ -49,11 +73,14 @@ func Load() (*Config, error) {
 
 	cfg.JDKRoots = NormalizeAndDeduplicate(cfg.JDKRoots)
 	cfg.CommonRoots = NormalizeAndDeduplicate(cfg.CommonRoots)
+	if cfg.DetectedFromCurrent != "" {
+		cfg.DetectedFromCurrent = ExpandPath(cfg.DetectedFromCurrent)
+	}
 
 	return &cfg, nil
 }
 
-// Save writes the configuration to disk.
+// Save writes the configuration to disk atomically.
 // Creates the config directory if it doesn't exist.
 func Save(cfg *Config) error {
 	path := ConfigPath()
@@ -70,46 +97,82 @@ func Save(cfg *Config) error {
 	if err != nil {
 		return fmt.Errorf("config: marshal json: %w", err)
 	}
+	data = append(data, '\n')
 
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0644); err != nil {
 		return fmt.Errorf("config: write file: %w", err)
 	}
-
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("config: write file: %w", err)
+	}
 	return nil
 }
 
-// DefaultCommonRoots returns OS-specific default JDK root directories.
+// DefaultCommonRoots returns OS-specific default JDK root directories,
+// including per-user locations under $HOME (IntelliJ, SDKMAN!, asdf).
 func DefaultCommonRoots() []string {
+	var roots []string
 	switch runtime.GOOS {
 	case "darwin":
-		return []string{
+		roots = []string{
 			"/Library/Java/JavaVirtualMachines",
 			"/System/Library/Java/JavaVirtualMachines",
-			"/usr/local/opt/openjdk",
+			"/opt/homebrew/opt", // Homebrew on Apple Silicon: openjdk, openjdk@17, ...
+			"/usr/local/opt",    // Homebrew on Intel
+			"~/Library/Java/JavaVirtualMachines",
 		}
 	case "linux":
-		return []string{
+		roots = []string{
 			"/usr/lib/jvm",
 			"/usr/java",
 			"/opt/java",
 			"/opt/jdk",
+			"~/.jdks",
 		}
 	default:
 		return []string{}
 	}
+	roots = append(roots, "~/.sdkman/candidates/java", "~/.asdf/installs/java")
+	return NormalizeAndDeduplicate(roots)
 }
 
-// NormalizeAndDeduplicate removes duplicates and cleans paths.
-// Uses filepath.Clean to resolve relative paths and remove trailing slashes.
+// ExpandPath expands a leading ~ and $VAR / ${VAR} references and cleans the path.
+// Relative paths are made absolute against the current directory.
+func ExpandPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if h := homeDir(); h != "" {
+			p = filepath.Join(h, strings.TrimPrefix(p, "~"))
+		}
+	}
+	p = os.Expand(p, func(k string) string {
+		if k == "HOME" {
+			return homeDir()
+		}
+		return os.Getenv(k)
+	})
+	if !filepath.IsAbs(p) {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+	}
+	return filepath.Clean(p)
+}
+
+// NormalizeAndDeduplicate expands ~ / $HOME, cleans paths (removing trailing
+// slashes) and removes duplicates while preserving order.
 func NormalizeAndDeduplicate(paths []string) []string {
 	seen := make(map[string]bool)
 	result := make([]string, 0, len(paths))
 
 	for _, p := range paths {
-		if p == "" {
+		if strings.TrimSpace(p) == "" {
 			continue
 		}
-		clean := filepath.Clean(p)
+		clean := ExpandPath(p)
 		if seen[clean] {
 			continue
 		}

@@ -3,8 +3,8 @@ package jdk_test
 import (
 	"testing"
 
-	"myjvm/internal/jdk"
-	"myjvm/internal/version"
+	"github.com/georgeey123/myjvm/internal/jdk"
+	"github.com/georgeey123/myjvm/internal/version"
 )
 
 func TestResolve(t *testing.T) {
@@ -88,5 +88,41 @@ func TestResolveHighestPatch(t *testing.T) {
 
 	if got.Path != "/jdk17u8" {
 		t.Errorf("Resolve() = %q, want highest patch /jdk17u8", got.Path)
+	}
+}
+
+func TestResolveHighestAcrossMinor(t *testing.T) {
+	a := jdk.JDK{Path: "/a", Version: version.Version{Major: 17, Minor: 0, Patch: 8}}
+	b := jdk.JDK{Path: "/b", Version: version.Version{Major: 17, Minor: 1, Patch: 2}}
+	c := jdk.JDK{Path: "/c", Version: version.Version{Major: 17, Minor: 0, Patch: 0}}
+	got, err := jdk.Resolve([]jdk.JDK{a, b, c}, "17")
+	if err != nil || got.Path != "/b" {
+		t.Fatalf("Resolve(17) = %v, %v; want /b (17.1.2)", got, err)
+	}
+	got, err = jdk.Resolve([]jdk.JDK{a, b, c}, "17.0")
+	if err != nil || got.Path != "/a" {
+		t.Fatalf("Resolve(17.0) = %v, %v; want /a (17.0.8)", got, err)
+	}
+}
+
+func TestParseJavaVersion(t *testing.T) {
+	tests := []struct {
+		in                  string
+		major, minor, patch int
+	}{
+		{"1.8.0_392", 8, 0, 392},
+		{"17.0.8", 17, 0, 8},
+		{"21", 21, 0, 0},
+		{"22-ea", 22, 0, 0},
+		{"17.0.8+7", 17, 0, 8},
+	}
+	for _, tt := range tests {
+		v, err := jdk.ParseJavaVersion(tt.in)
+		if err != nil {
+			t.Fatalf("ParseJavaVersion(%q): %v", tt.in, err)
+		}
+		if v.Major != tt.major || v.Minor != tt.minor || v.Patch != tt.patch {
+			t.Errorf("ParseJavaVersion(%q) = %d.%d.%d", tt.in, v.Major, v.Minor, v.Patch)
+		}
 	}
 }

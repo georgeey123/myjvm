@@ -2,59 +2,36 @@ package jdk
 
 import (
 	"fmt"
-	"sort"
 
-	"myjvm/internal/version"
+	"github.com/georgeey123/myjvm/internal/version"
 )
 
-// Resolve finds a JDK matching the input version specifier.
-// Resolution order:
-// 1. Exact match (e.g., "17.0.8" matches "17.0.8")
-// 2. Major version match (e.g., "17" matches "17.0.8")
-// 3. Highest patch version within major
+// Resolve finds the highest JDK matching the input version specifier.
+// "17.0.8" matches exactly, "17.0" matches 17.0.x, "17" matches 17.x.x;
+// among the matches the highest full version wins.
 // Returns error if no matching JDK is found.
 func Resolve(jdks []JDK, input string) (*JDK, error) {
 	if input == "" {
 		return nil, fmt.Errorf("resolve: empty input")
 	}
-
-	inputVersion, err := version.Parse(input)
-	if err != nil {
+	if _, err := version.Parse(input); err != nil {
 		return nil, fmt.Errorf("resolve: invalid version: %w", err)
 	}
 
-	sorted := make([]JDK, len(jdks))
-	copy(sorted, jdks)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].Version.Less(sorted[j].Version)
-	})
-
-	var exact *JDK
-	var majorMatch *JDK
-
-	for i := range sorted {
-		jdk := &sorted[i]
-
-		if jdk.Version.Compare(inputVersion) == 0 {
-			if exact == nil || jdk.Version.Patch > exact.Version.Patch {
-				exact = jdk
-			}
+	var best *JDK
+	for i := range jdks {
+		j := &jdks[i]
+		if !j.Version.Matches(input) {
+			continue
 		}
-
-		if jdk.Version.Matches(input) {
-			if majorMatch == nil || jdk.Version.Patch > majorMatch.Version.Patch {
-				majorMatch = jdk
-			}
+		if best == nil || j.Version.Compare(best.Version) > 0 {
+			best = j
 		}
 	}
 
-	if exact != nil {
-		return exact, nil
+	if best == nil {
+		return nil, fmt.Errorf("resolve: no matching JDK found for %s", input)
 	}
-
-	if majorMatch != nil {
-		return majorMatch, nil
-	}
-
-	return nil, fmt.Errorf("resolve: no matching JDK found for %s", input)
+	out := *best
+	return &out, nil
 }

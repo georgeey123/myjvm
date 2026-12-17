@@ -3,7 +3,7 @@ package config_test
 import (
 	"testing"
 
-	"myjvm/internal/version"
+	"github.com/georgeey123/myjvm/internal/version"
 )
 
 func TestParse(t *testing.T) {
@@ -139,5 +139,26 @@ func TestVersion_Matches(t *testing.T) {
 				t.Errorf("Matches(%q) = %v, want %v", tt.input, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestVersion_MatchesRespectsPrecision(t *testing.T) {
+	v := version.Version{Major: 17, Minor: 1, Patch: 2}
+	if v.Matches("17.0") {
+		t.Error(`17.1.2 should not match "17.0"`)
+	}
+	if !v.Matches("17.1") {
+		t.Error(`17.1.2 should match "17.1"`)
+	}
+	if (version.Version{Major: 17, Minor: 0, Patch: 2}).Matches("17.0.0") {
+		t.Error(`17.0.2 should not match "17.0.0"`)
+	}
+}
+
+func TestParseRejectsGarbage(t *testing.T) {
+	for _, in := range []string{"17abc", "17.", ".17", "17..0", "-1", "+17"} {
+		if _, err := version.Parse(in); err == nil {
+			t.Errorf("Parse(%q) should fail", in)
+		}
 	}
 }

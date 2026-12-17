@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"myjvm/internal/config"
+	"github.com/georgeey123/myjvm/internal/config"
 )
 
 func TestNormalizeAndDeduplicate(t *testing.T) {
@@ -128,5 +128,28 @@ func TestConfigPath(t *testing.T) {
 
 	if got != want {
 		t.Errorf("ConfigPath() = %q, want %q", got, want)
+	}
+}
+
+func TestNormalizeExpandsHome(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	got := config.NormalizeAndDeduplicate([]string{"~/jdks", "$HOME/jdks/", "${HOME}/other", "~"})
+	want := []string{filepath.Join(tmp, "jdks"), filepath.Join(tmp, "other"), tmp}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestDefaultCommonRootsAreAbsolute(t *testing.T) {
+	for _, r := range config.DefaultCommonRoots() {
+		if !filepath.IsAbs(r) {
+			t.Errorf("default root %q is not absolute (~ not expanded?)", r)
+		}
 	}
 }

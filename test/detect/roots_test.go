@@ -3,7 +3,7 @@ package detect_test
 import (
 	"testing"
 
-	"myjvm/internal/detect"
+	"github.com/georgeey123/myjvm/internal/detect"
 )
 
 func TestValidRoots(t *testing.T) {
